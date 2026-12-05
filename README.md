@@ -84,3 +84,7 @@ The service writes a daily log to `<data dir>\logs\daemon.log`.
   process (`--launch-to-tray`). Mastermind closes the ones its own clients
   leave and doesn't count them as clients.
 - Running several accounts or automating play may break Roblox's Terms of Use.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). Mastermind isn't made by or affiliated with Roblox.
