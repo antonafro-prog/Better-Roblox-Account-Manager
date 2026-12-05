@@ -17,6 +17,30 @@ pub async fn sampler(state: Arc<AppState>) {
         tick.tick().await;
         let s = lock(&state.monitor).sample();
         *write(&state.stats) = s;
+        close_left_tray_processes(&state);
+    }
+}
+
+/// A Roblox client that closes on its own starts a tray process on the way
+/// out. Normally only one survives, but with several clients allowed they
+/// pile up at ~150 MB each and can hold the lock multi-client launches need.
+/// Close the ones our own clients left; anyone else's tray is left alone.
+fn close_left_tray_processes(state: &Arc<AppState>) {
+    let ours = state.spawned_pids();
+    if ours.is_empty() {
+        return;
+    }
+    let mut mon = lock(&state.monitor);
+    let left: Vec<u32> = mon
+        .tray_processes()
+        .into_iter()
+        .filter(|(_, parent)| parent.is_some_and(|p| ours.contains(&p)))
+        .map(|(pid, _)| pid)
+        .collect();
+    for pid in left {
+        if mon.kill(pid) {
+            tracing::info!("closed Roblox tray process {pid} left by one of our clients");
+        }
     }
 }
 

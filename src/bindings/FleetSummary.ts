@@ -13,4 +13,9 @@ multiInstanceWaiting: boolean,
  * Roblox clients running that Mastermind didn't start. When the lock is
  * taken and this is above zero, the holder is almost always one of them.
  */
-outsideClients: number, hiddenDesktops: boolean, viewingDesktop: boolean, roblox: RobloxInstall | null, };
+outsideClients: number, 
+/**
+ * Roblox's background tray processes (no window, no game). One of these
+ * can hold the lock too.
+ */
+trayProcesses: number, hiddenDesktops: boolean, viewingDesktop: boolean, roblox: RobloxInstall | null, };

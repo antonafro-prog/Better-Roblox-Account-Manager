@@ -118,6 +118,9 @@ pub struct AppState {
     pub monitor: Mutex<SystemMonitor>,
     singleton: Mutex<Option<process::MutexHold>>,
     desktops: Mutex<HashMap<String, Arc<HiddenDesktop>>>,
+    /// Recent client PIDs this service started, to recognise the tray
+    /// processes they leave behind.
+    spawned: Mutex<VecDeque<u32>>,
     pub install: RwLock<Option<RobloxInstall>>,
     pub shutdown: Notify,
     pub vault_backend: &'static str,
@@ -173,6 +176,7 @@ impl AppState {
             monitor: Mutex::new(SystemMonitor::new()),
             singleton: Mutex::new(None),
             desktops: Mutex::new(HashMap::new()),
+            spawned: Mutex::new(VecDeque::new()),
             install: RwLock::new(install),
             shutdown: Notify::new(),
             vault_backend: backend,
@@ -370,6 +374,46 @@ impl AppState {
         let mut flags = fflags::preset_flags(f.preset, f.fps_cap, f.prefer_d3d11);
         flags.extend(f.custom);
         flags
+    }
+
+    /// The settings file one account's client gets in its launch slot: the
+    /// user's own flags from the install, plus Mastermind's unless the account
+    /// opted out.
+    pub fn slot_fflags(&self, account: &Account, version_dir: &std::path::Path) -> BTreeMap<String, serde_json::Value> {
+        let mut flags = fflags::own_flags(version_dir);
+        if read(&self.settings).fflags.apply_on_launch && !account.skip_fflags {
+            flags.extend(self.desired_fflags());
+        }
+        flags
+    }
+
+    /// Keep Roblox's own install in line with the "clients opened outside
+    /// Mastermind" option: write Mastermind's flags there, or take them out.
+    /// Returns true if the file changed.
+    pub fn sync_install_fflags(&self) -> anyhow::Result<bool> {
+        let Some(install) = read(&self.install).clone() else { return Ok(false) };
+        let dir = std::path::PathBuf::from(&install.version_dir);
+        if read(&self.settings).fflags.outside_clients {
+            fflags::apply(&dir, &self.desired_fflags())?;
+            Ok(true)
+        } else if !fflags::managed_keys(&dir).is_empty() {
+            fflags::clear(&dir)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    pub fn remember_spawned(&self, pid: u32) {
+        let mut s = lock(&self.spawned);
+        if s.len() == 256 {
+            s.pop_front();
+        }
+        s.push_back(pid);
+    }
+
+    pub fn spawned_pids(&self) -> std::collections::HashSet<u32> {
+        lock(&self.spawned).iter().copied().collect()
     }
 
     // ------------------------------------------------------------ notifications

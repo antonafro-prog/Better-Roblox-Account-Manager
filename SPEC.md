@@ -22,7 +22,7 @@ yet), **Won't build** (the reason is given).
 | Item | Status | Notes |
 |---|---|---|
 | Tauri v2 + React 19 + TypeScript + Tailwind | Built | Tailwind 4, Vite 8. |
-| `ram-core` shared library | Built | 98 unit tests. |
+| `ram-core` shared library | Built | 111 unit tests. |
 | `ram-daemon` separate background process | Built | Keeps running when the UI closes or crashes. One instance per data folder (file lock). |
 | `ram-cli` | Built | status, accounts, launch, kill, follow, validate, totp, servers, fflags, retile, clean-cache, events, shutdown. |
 | Typed IPC with ts-rs bindings | Built | `cargo test -p ram-core` regenerates `src/bindings/*.ts`. |
@@ -49,12 +49,13 @@ yet), **Won't build** (the reason is given).
 
 | Item | Status | Notes |
 |---|---|---|
-| Multi-instance with no injection | Built (reworked after testing on Roblox 0.749) | Roblox 0.749 has two single-instance checks. **Startup handoff:** a new client looks up a mutex named after its own exe path, then passes its launch to the running client and exits. Beaten by launching each client through its own junction under `<data>/slots/NN`. **Close-old-clients watcher:** every running client polls `ROBLOX_singletonMutex` and closes itself when it can take it after a new client starts. Beaten by the service owning that mutex on a dedicated thread, taking it over if another program releases it. `ROBLOX_singletonEvent` plays no part any more. |
+| Multi-instance with no injection | Built (reworked after testing on Roblox 0.749) | Roblox 0.749 has two single-instance checks. **Startup handoff:** a new client looks up a mutex named after its own exe path, then passes its launch to the running client and exits. Beaten by launching each client from its own folder, `<data>/slots/NN`, which mirrors the version folder with hard links and junctions. Top-level folders such as `content` must be real folders: Roblox refuses to start when `content` is a junction. **Close-old-clients watcher:** every running client polls `ROBLOX_singletonMutex` and closes itself when it can take it after a new client starts. Beaten by the service owning that mutex on a dedicated thread, taking it over if another program releases it. `ROBLOX_singletonEvent` plays no part any more. |
 | Hidden-desktop isolation (`CreateDesktopW`) | Built | Optional. Each group gets its own hidden desktop (`Mastermind-<group>`). **View** switches to it and shows an always-on-top Back window. Esc, Ctrl+Shift+M or a timer (default 2 min) switches back. Windows are tiled per desktop. Only works together with the slot launches above. Hidden clients still render, so use a low preset. Per-process `LOCALAPPDATA` redirection is not built. |
 | Dynamic `RobloxPlayerBeta.exe` resolution | Built | Roblox, Bloxstrap and Fishstrap version folders, the protocol handler, or a custom path. Newest wins. |
 | Direct launch with an auth ticket | Built | Passes the website's `roblox-player:` URI (which carries the ticket) to the exe, rather than `--app -t`. |
 | Cache cleaner and protocol repair | Built | Deletes only inside known Roblox cache folders, never follows junctions, and skips files in use. Repair writes HKCU only. |
-| FFlag manager with presets and FPS cap | Built | Uses flags on Roblox's allowlist only. Leaves flags it didn't write alone. Re-applies before each launch. |
+| FFlag manager with presets and FPS cap | Built | Uses flags on Roblox's allowlist only. Each launch slot gets its own `ClientAppSettings.json`, so an account can opt out and launch with normal graphics (checked against the client's `LoadClientSettingsFromLocal` log line). Roblox's own install gets the flags only if the user turns that on. Leaves flags it didn't write alone. |
+| Tray-process cleanup | Built | A client that closes on its own starts `RobloxPlayerBeta.exe --launch-to-tray`. With several clients allowed these pile up (~150 MB each) and can hold the single-instance lock. Mastermind closes the ones its clients leave, excludes them from client counts, and offers a button when one blocks extra clients. |
 | Ultra-Potato asset swap (replace content textures/sky/sounds) | Later | An "Ultra potato" FFlag preset exists. Swapping files inside Roblox's install is not built yet. |
 | Staggered queue with jitter and CSRF pre-warm | Built | Waits 3–8 s between launches by default. Backs off on HTTP 429. |
 | RAM governor and lower priority | Built | Pauses the queue above the threshold. Sets `BELOW_NORMAL_PRIORITY_CLASS`. |

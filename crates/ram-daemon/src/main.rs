@@ -80,6 +80,17 @@ async fn main() -> anyhow::Result<()> {
             if paths.portable { " (portable mode)" } else { "" }
         ),
     );
+    // Older versions wrote graphics flags into Roblox's install, where every
+    // client (including ones opened from the website) picked them up.
+    match state.sync_install_fflags() {
+        Ok(true) if !state.settings().fflags.outside_clients => state.event(
+            ram_core::model::EventLevel::Info,
+            None,
+            "Graphics flags now apply only to clients Mastermind launches. Roblox opened from the website is back to normal graphics.",
+        ),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("couldn't update Roblox's own flag file: {e}"),
+    }
     println!("ram-daemon listening on 127.0.0.1:{port} (data: {})", paths.root.display());
 
     tokio::spawn(tasks::sampler(state.clone()));

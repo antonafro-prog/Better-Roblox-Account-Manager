@@ -98,6 +98,7 @@ export const api = {
   protocol: () => call<ProtocolStatus>("GET", "/v1/maintenance/protocol"),
   repairProtocol: () => call<ProtocolStatus>("POST", "/v1/maintenance/protocol"),
   refreshInstall: () => call<RobloxInstall | null>("POST", "/v1/maintenance/refresh-install"),
+  closeTray: () => call<{ closed: number }>("POST", "/v1/maintenance/close-tray"),
 
   exportVault: (req: FileRequest) => call<{ path: string }>("POST", "/v1/vault/export", req),
   importVault: (req: FileRequest) => call<ImportReport>("POST", "/v1/vault/import", req),

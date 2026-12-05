@@ -54,6 +54,9 @@ pub struct Account {
     pub created_at: DateTime<Utc>,
     /// Set while a `.ramshare` launch pass or import marks the account as in use elsewhere.
     pub shared_in_use: bool,
+    /// Launch with Roblox's normal graphics: none of the Performance page's
+    /// flags (preset, FPS cap, custom flags) are given to this account's client.
+    pub skip_fflags: bool,
 }
 
 impl Default for Account {
@@ -75,6 +78,7 @@ impl Default for Account {
             last_launched: None,
             created_at: Utc::now(),
             shared_in_use: false,
+            skip_fflags: false,
         }
     }
 }
@@ -107,6 +111,8 @@ pub struct UpdateAccountRequest {
     /// `Some("")` removes the 2FA secret.
     pub totp_secret: Option<String>,
     pub cookie: Option<String>,
+    #[ts(optional)]
+    pub skip_fflags: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, TS)]
@@ -356,6 +362,9 @@ pub struct FleetSummary {
     /// Roblox clients running that Mastermind didn't start. When the lock is
     /// taken and this is above zero, the holder is almost always one of them.
     pub outside_clients: u32,
+    /// Roblox's background tray processes (no window, no game). One of these
+    /// can hold the lock too.
+    pub tray_processes: u32,
     pub hidden_desktops: bool,
     pub viewing_desktop: bool,
     pub roblox: Option<RobloxInstall>,
@@ -416,6 +425,9 @@ pub struct FFlagSettings {
     pub prefer_d3d11: bool,
     pub custom: BTreeMap<String, serde_json::Value>,
     pub apply_on_launch: bool,
+    /// Also write the flags into Roblox's own install, so clients opened from
+    /// the website get them too. Off: only Mastermind's launches use them.
+    pub outside_clients: bool,
 }
 
 impl Default for FFlagSettings {
@@ -426,6 +438,7 @@ impl Default for FFlagSettings {
             prefer_d3d11: false,
             custom: BTreeMap::new(),
             apply_on_launch: true,
+            outside_clients: false,
         }
     }
 }

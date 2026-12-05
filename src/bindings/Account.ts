@@ -9,4 +9,9 @@ export type Account = { id: string, userId: number, username: string, displayNam
 /**
  * Set while a `.ramshare` launch pass or import marks the account as in use elsewhere.
  */
-sharedInUse: boolean, };
+sharedInUse: boolean, 
+/**
+ * Launch with Roblox's normal graphics: none of the Performance page's
+ * flags (preset, FPS cap, custom flags) are given to this account's client.
+ */
+skipFflags: boolean, };

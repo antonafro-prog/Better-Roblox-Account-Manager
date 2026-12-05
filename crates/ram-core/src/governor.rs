@@ -1,7 +1,7 @@
 //! System sampling for the resource governor, plus process lookups/kills.
 
 use crate::model::SystemStats;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 pub struct SystemMonitor {
     sys: System,
@@ -23,7 +23,7 @@ impl SystemMonitor {
 
     fn refresh_processes(&mut self) {
         self.sys
-            .refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+            .refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet));
     }
 
     /// Call on a steady interval (CPU usage is measured between calls).
@@ -42,13 +42,23 @@ impl SystemMonitor {
         }
     }
 
-    pub fn roblox_pids(&self) -> Vec<u32> {
+    fn players(&self) -> impl Iterator<Item = (u32, &Process)> {
         self.sys
             .processes()
             .iter()
             .filter(|(_, p)| p.name().eq_ignore_ascii_case(crate::process::PLAYER_EXE))
-            .map(|(pid, _)| pid.as_u32())
-            .collect()
+            .map(|(pid, p)| (pid.as_u32(), p))
+    }
+
+    /// Roblox clients, not counting Roblox's background tray process.
+    pub fn roblox_pids(&self) -> Vec<u32> {
+        self.players().filter(|(_, p)| !is_tray(p)).map(|(pid, _)| pid).collect()
+    }
+
+    /// Roblox's tray processes, with the process that started each one. A
+    /// client that closes on its own starts one on the way out.
+    pub fn tray_processes(&self) -> Vec<(u32, Option<u32>)> {
+        self.players().filter(|(_, p)| is_tray(p)).map(|(pid, p)| (pid, p.parent().map(|x| x.as_u32()))).collect()
     }
 
     /// Alive *and* still a Roblox player (guards against PID reuse).
@@ -66,4 +76,10 @@ impl SystemMonitor {
             _ => false,
         }
     }
+}
+
+/// `RobloxPlayerBeta.exe --launch-to-tray`: no window and no game. Roblox
+/// keeps it around for notifications and quick starts.
+fn is_tray(p: &Process) -> bool {
+    p.cmd().iter().any(|a| a.to_string_lossy().eq_ignore_ascii_case("--launch-to-tray"))
 }

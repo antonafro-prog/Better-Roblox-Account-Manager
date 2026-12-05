@@ -8,4 +8,4 @@ group: string | null, tags: Array<string> | null, notes: string | null,
 /**
  * `Some("")` removes the 2FA secret.
  */
-totpSecret: string | null, cookie: string | null, };
+totpSecret: string | null, cookie: string | null, skipFflags?: boolean, };

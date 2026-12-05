@@ -6,4 +6,9 @@ export type FFlagSettings = { preset: FFlagPreset,
 /**
  * 0 = leave Roblox's own cap alone.
  */
-fpsCap: number, preferD3d11: boolean, custom: { [key in string]?: JsonValue }, applyOnLaunch: boolean, };
+fpsCap: number, preferD3d11: boolean, custom: { [key in string]?: JsonValue }, applyOnLaunch: boolean, 
+/**
+ * Also write the flags into Roblox's own install, so clients opened from
+ * the website get them too. Off: only Mastermind's launches use them.
+ */
+outsideClients: boolean, };

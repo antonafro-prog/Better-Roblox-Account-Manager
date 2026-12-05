@@ -1,4 +1,6 @@
-import { useFleet } from "../store";
+import { api } from "../api";
+import type { FleetSummary } from "../bindings/FleetSummary";
+import { useAction, useFleet } from "../store";
 import { num, stripColor, stripName, stripState, type StripKey } from "../lib/format";
 import { Meter } from "./ui";
 
@@ -48,8 +50,9 @@ export function Board() {
           ))}
           {summary?.queuePausedReason && <span className="text-amber">Queue paused: {summary.queuePausedReason}</span>}
           {summary?.multiInstanceWaiting && (
-            <span className="text-amber" title={blockedHelp(summary.outsideClients)}>
-              {summary.outsideClients > 0 ? "Close Roblox to run more than one" : "Another program is blocking extra clients"}
+            <span className="inline-flex items-center gap-2 text-amber" title={blockedHelp(summary)}>
+              {blockedShort(summary)}
+              {blocker(summary) === "tray" && <CloseTrayButton />}
             </span>
           )}
           {offline && <span className="text-st-flag">Service unreachable</span>}
@@ -72,11 +75,37 @@ export function Board() {
   );
 }
 
-/** Why extra clients are blocked and what to do, worded for whichever program is likely holding Roblox's lock. */
-export function blockedHelp(outsideClients: number) {
-  return outsideClients > 0
-    ? `A Roblox window opened outside Mastermind is blocking extra clients. Close it, then launch from Mastermind. Extra clients are allowed again within a second.`
-    : `Another program, probably another account manager, is blocking extra clients. Close it and Mastermind allows them again within a second.`;
+type BlockInfo = Pick<FleetSummary, "outsideClients" | "trayProcesses">;
+
+/** Which program most likely holds the lock that lets clients run side by side. */
+export function blocker(s: BlockInfo): "window" | "tray" | "other" {
+  return s.outsideClients > 0 ? "window" : s.trayProcesses > 0 ? "tray" : "other";
+}
+
+export function blockedShort(s: BlockInfo) {
+  return { window: "Close Roblox to run more than one", tray: "Roblox's tray app is blocking extra clients", other: "Another program is blocking extra clients" }[blocker(s)];
+}
+
+/** Why extra clients are blocked and what to do. */
+export function blockedHelp(s: BlockInfo) {
+  return {
+    window: "A Roblox window opened outside Mastermind is blocking extra clients. Close it, then launch from Mastermind. Extra clients are allowed again within a second.",
+    tray: "Roblox's background tray app (no window, just the icon by the clock) is blocking extra clients. Close it and they're allowed again within a second.",
+    other: "Another program, probably another account manager, is blocking extra clients. Close it and Mastermind allows them again within a second.",
+  }[blocker(s)];
+}
+
+export function CloseTrayButton() {
+  const run = useAction();
+  return (
+    <button
+      type="button"
+      className="rounded px-1.5 font-semibold text-amber underline underline-offset-2 hover:text-ink"
+      onClick={() => run(() => api.closeTray(), (r) => (r.closed ? "Closed Roblox's tray app" : "Roblox's tray app had already closed"))}
+    >
+      Close it
+    </button>
+  );
 }
 
 function Load({ label, value, detail }: { label: string; value: number; detail?: string }) {

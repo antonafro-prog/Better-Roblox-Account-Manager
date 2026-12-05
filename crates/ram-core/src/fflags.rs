@@ -149,9 +149,49 @@ pub fn clear(version_dir: &Path) -> Result<()> {
     apply(version_dir, &BTreeMap::new())
 }
 
+/// Flags in the install's file that Mastermind didn't write: the user's own,
+/// carried into every launch slot.
+pub fn own_flags(version_dir: &Path) -> BTreeMap<String, Value> {
+    let mut flags = read_current(version_dir).unwrap_or_default();
+    for k in managed_keys(version_dir) {
+        flags.remove(&k);
+    }
+    flags
+}
+
+/// The settings file for one client launched from a slot folder
+/// (see [`crate::slots`]). Replaces the whole file: the slot is Mastermind's.
+pub fn write_for_slot(slot_dir: &Path, flags: &BTreeMap<String, Value>) -> Result<()> {
+    let map: Map<String, Value> = flags.clone().into_iter().collect();
+    store::write_json_atomic(&settings_path(slot_dir), &Value::Object(map))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slots_get_the_users_own_flags_plus_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("install");
+        let slot = dir.path().join("slot");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::create_dir_all(settings_path(&install).parent().unwrap()).unwrap();
+        std::fs::write(settings_path(&install), br#"{"FFlagMine":true}"#).unwrap();
+        apply(&install, &preset_flags(FFlagPreset::Potato, 0, false)).unwrap();
+        let own = own_flags(&install);
+        assert_eq!(own.len(), 1);
+        assert_eq!(own["FFlagMine"], json!(true));
+
+        let mut flags = own.clone();
+        flags.insert("DFIntTaskSchedulerTargetFps".into(), json!(20));
+        write_for_slot(&slot, &flags).unwrap();
+        let written = read_current(&slot).unwrap();
+        assert_eq!(written, flags);
+        // An excluded account gets only the user's own flags.
+        write_for_slot(&slot, &own).unwrap();
+        assert_eq!(read_current(&slot).unwrap(), own);
+    }
 
     #[test]
     fn apply_preserves_foreign_flags_and_clear_removes_ours() {

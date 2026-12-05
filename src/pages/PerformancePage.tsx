@@ -6,9 +6,9 @@ import type { FFlagPreset } from "../bindings/FFlagPreset";
 import type { FFlagState } from "../bindings/FFlagState";
 import type { ProtocolStatus } from "../bindings/ProtocolStatus";
 import type { Settings } from "../bindings/Settings";
-import { blockedHelp } from "../components/Board";
+import { blockedHelp, blocker, CloseTrayButton } from "../components/Board";
 import { Button, Field, NumberInput, PageHeader, Section, Toggle } from "../components/ui";
-import { errorText, mb } from "../lib/format";
+import { errorText, label, mb } from "../lib/format";
 import { useAction, useFleet, useToast } from "../store";
 
 const PRESETS: { id: FFlagPreset; name: string; text: string }[] = [
@@ -79,7 +79,7 @@ function HiddenDesktops({ settings, onSave }: { settings: Settings; onSave: (s: 
 export function PerformancePage() {
   const run = useAction();
   const toast = useToast();
-  const { summary } = useFleet();
+  const { summary, accounts } = useFleet();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [flags, setFlags] = useState<FFlagState | null>(null);
   const [custom, setCustom] = useState("{}");
@@ -117,15 +117,20 @@ export function PerformancePage() {
     const next = { ...settings!, fflags: { ...settings!.fflags, custom: parsed as Settings["fflags"]["custom"] } };
     const saved = await save(next, "Graphics settings saved");
     if (!saved) return;
-    const st = await run(() => api.applyFflags(), "Written to the Roblox client. Takes effect on the next launch.");
+    const st = await run(() => api.applyFflags(), "Saved. Each client picks these up the next time it launches.");
     if (st) setFlags(st);
   }
+
+  const normalGraphics = accounts.filter((a) => a.skipFflags);
 
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader title="Performance" description="Make each Roblox client lighter so more of them fit on this PC, and fix a broken Roblox install." />
       <div className="max-w-[880px] px-6 py-5">
-        <Section title="Graphics" description="Written to Roblox's ClientAppSettings.json. Only flags Roblox allows players to change are used, and any flags you set yourself are kept.">
+        <Section
+          title="Graphics"
+          description="Each client Mastermind launches gets these flags in its own settings file, so accounts can differ. Only flags Roblox lets players change are used, and flags you set yourself are kept."
+        >
           <div className="grid grid-cols-5 gap-2 max-lg:grid-cols-2" role="radiogroup" aria-label="Graphics preset">
             {PRESETS.map((p) => {
               const on = settings.fflags.preset === p.id;
@@ -148,10 +153,30 @@ export function PerformancePage() {
               {(id) => <NumberInput id={id} value={settings.fflags.fpsCap} min={0} max={360} suffix="FPS" onChange={(v) => set((s) => ((s.fflags.fpsCap = v), s))} />}
             </Field>
             <div>
-              <Toggle checked={settings.fflags.applyOnLaunch} onChange={(v) => set((s) => ((s.fflags.applyOnLaunch = v), s))} label="Re-apply before every launch" description="Keeps settings in place after Roblox updates itself." />
+              <Toggle
+                checked={settings.fflags.applyOnLaunch}
+                onChange={(v) => set((s) => ((s.fflags.applyOnLaunch = v), s))}
+                label="Use for Mastermind's launches"
+                description="Off: every account launches with normal graphics."
+              />
+              <Toggle
+                checked={settings.fflags.outsideClients}
+                onChange={(v) => set((s) => ((s.fflags.outsideClients = v), s))}
+                label="Also use for Roblox opened from the website"
+                description="Writes these flags into Roblox's own install, so every Roblox window gets them."
+              />
               <Toggle checked={settings.fflags.preferD3d11} onChange={(v) => set((s) => ((s.fflags.preferD3d11 = v), s))} label="Prefer DirectX 11" />
             </div>
           </div>
+          <p className="mt-2 text-[13px] text-dim">
+            {normalGraphics.length > 0 ? (
+              <>
+                Normal graphics for <span className="text-ink">{normalGraphics.map(label).join(", ")}</span>. Change this in an account's Details tab.
+              </>
+            ) : (
+              "To keep an account at normal graphics, turn off “Use graphics flags” in its Details tab."
+            )}
+          </p>
           <details className="mt-3">
             <summary className="cursor-pointer text-[13px] text-dim hover:text-ink">Extra flags (advanced)</summary>
             <textarea
@@ -167,10 +192,14 @@ export function PerformancePage() {
             <Button variant="primary" onClick={saveAndApply}>
               Save and apply
             </Button>
-            <Button variant="quiet" onClick={async () => setFlags((await run(() => api.clearFflags(), "Removed Mastermind's flags")) ?? flags)}>
-              Remove Mastermind's flags
-            </Button>
-            {flags?.managedKeys.length ? <span className="text-[13px] text-faint">{flags.managedKeys.length} flags currently written</span> : null}
+            {flags?.managedKeys.length ? (
+              <>
+                <Button variant="quiet" onClick={async () => setFlags((await run(() => api.clearFflags(), "Removed Mastermind's flags from Roblox's install")) ?? flags)}>
+                  Remove from Roblox's install
+                </Button>
+                <span className="text-[13px] text-faint">{flags.managedKeys.length} of Mastermind's flags are in Roblox's own install</span>
+              </>
+            ) : null}
           </div>
         </Section>
 
@@ -180,7 +209,9 @@ export function PerformancePage() {
         >
           <Toggle checked={settings.multiInstance} onChange={(v) => save({ ...settings, multiInstance: v }, v ? "Multiple clients allowed" : "Back to one client at a time")} label="Allow multiple clients" />
           {summary?.multiInstanceWaiting && (
-            <p className="mt-1 max-w-[70ch] text-[13px] text-amber">{blockedHelp(summary.outsideClients)}</p>
+            <p className="mt-1 max-w-[70ch] text-[13px] text-amber">
+              {blockedHelp(summary)} {blocker(summary) === "tray" && <CloseTrayButton />}
+            </p>
           )}
         </Section>
 

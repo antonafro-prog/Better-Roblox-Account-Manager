@@ -1,7 +1,7 @@
 import { Activity, CalendarClock, Gauge, Server, Settings, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useFleet } from "../store";
-import { blockedHelp } from "./Board";
+import { blockedHelp, blocker } from "./Board";
 
 export type Page = "accounts" | "servers" | "performance" | "schedule" | "stats" | "settings";
 
@@ -43,12 +43,10 @@ export function Nav({ page, onChange }: { page: Page; onChange: (p: Page) => voi
       <div className="mt-auto px-4 text-xs leading-relaxed text-faint max-xl:hidden">
         <p
           className={summary?.multiInstanceWaiting ? "text-amber" : undefined}
-          title={summary?.multiInstanceWaiting ? blockedHelp(summary.outsideClients) : undefined}
+          title={summary?.multiInstanceWaiting ? blockedHelp(summary) : undefined}
         >
           {summary?.multiInstanceWaiting
-            ? summary.outsideClients > 0
-              ? "Close Roblox for more clients"
-              : "Extra clients blocked"
+            ? { window: "Close Roblox for more clients", tray: "Roblox's tray app blocks more", other: "Extra clients blocked" }[blocker(summary)]
             : summary?.multiInstanceActive
               ? summary.hiddenDesktops
                 ? "Multiple clients, hidden"

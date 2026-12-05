@@ -188,35 +188,48 @@ async fn launch_one(state: &Arc<AppState>, item: &QueueItem) -> anyhow::Result<(
         .ok_or_else(|| anyhow!("Roblox isn't installed (RobloxPlayerBeta.exe not found)"))?;
     let settings = state.settings();
 
-    if settings.fflags.apply_on_launch {
-        let flags = state.desired_fflags();
-        let dir = PathBuf::from(&install.version_dir);
-        let has_managed = !fflags::managed_keys(&dir).is_empty();
-        if !flags.is_empty() || has_managed {
-            if let Err(e) = fflags::apply(&dir, &flags) {
-                state.event(EventLevel::Warn, None, format!("Couldn't write FFlags: {e}"));
+    // Every client starts from its own slot folder. A different path means
+    // Roblox treats it as the only one running (hidden desktops need that, or
+    // the client crashes handing off to a window on another desktop), and the
+    // slot's own ClientSettings folder gives each account its own FFlags.
+    if settings.multi_instance || settings.hidden_desktops {
+        state.apply_multi_instance();
+    }
+    let version_dir = PathBuf::from(&install.version_dir);
+    let mut used: Vec<u32> = lock(&state.sessions)
+        .values()
+        .filter(|rt| rt.session.account_id != account.id && rt.session.state.is_active())
+        .filter_map(|rt| rt.session.slot)
+        .collect();
+    slots::release_outdated(&state.paths.root, &version_dir, &used);
+    let mut picked = None;
+    let mut last_err = None;
+    // A slot can be busy with a client this service doesn't know about (one
+    // left from before a restart); move on to the next.
+    for _ in 0..8 {
+        let n = slots::first_free(&used);
+        match slots::prepare(&state.paths.root, n, &version_dir) {
+            Ok(exe) => {
+                picked = Some((n, exe));
+                break;
+            }
+            Err(e) => {
+                tracing::warn!("launch slot {n} unavailable: {e}");
+                used.push(n);
+                last_err = Some(e);
             }
         }
     }
-    // Each client starts from its own slot path so Roblox treats it as the
-    // only one running. Hidden desktops need this too, or the client crashes
-    // trying to hand off to a window on another desktop.
-    let use_slot = settings.multi_instance || settings.hidden_desktops;
-    if use_slot {
-        state.apply_multi_instance();
-    }
-    let slot = use_slot.then(|| {
-        let used: Vec<u32> = lock(&state.sessions)
-            .values()
-            .filter(|rt| rt.session.account_id != account.id && rt.session.state.is_active())
-            .filter_map(|rt| rt.session.slot)
-            .collect();
-        slots::first_free(&used)
-    });
-    let exe = match slot {
-        Some(n) => slots::prepare(&state.paths.root, n, Path::new(&install.version_dir)).context("preparing a launch slot")?,
-        None => PathBuf::from(&install.exe),
+    let (slot, exe) = match picked {
+        Some(p) => p,
+        None => return Err(anyhow!("couldn't prepare a launch slot: {}", last_err.map(|e| e.to_string()).unwrap_or_default())),
     };
+    let flags = state.slot_fflags(&account, &version_dir);
+    if let Err(e) = fflags::write_for_slot(&slots::slot_dir(&state.paths.root, slot), &flags) {
+        state.event(EventLevel::Warn, Some(&account.id), format!("Couldn't write graphics flags for {}: {e}", account.label()));
+    }
+    let normal_graphics = account.skip_fflags && !state.desired_fflags().is_empty();
+    let slot = Some(slot);
     let desktop_name = settings.hidden_desktops.then(|| desktop::name_for_group(account.group.as_deref()));
     let hidden = match &desktop_name {
         Some(name) => Some(state.desktop(name).context("creating the hidden desktop")?),
@@ -250,6 +263,7 @@ async fn launch_one(state: &Arc<AppState>, item: &QueueItem) -> anyhow::Result<(
         }
         None => process::spawn_player(&exe, &uri).context("starting RobloxPlayerBeta.exe")?,
     };
+    state.remember_spawned(pid);
 
     {
         let mut sessions = lock(&state.sessions);
@@ -279,10 +293,13 @@ async fn launch_one(state: &Arc<AppState>, item: &QueueItem) -> anyhow::Result<(
         rt.set_state(SessionState::Launching);
     }
     state.update_account(&account.id, |a| a.last_launched = Some(Utc::now()))?;
-    let where_ = match &desktop_name {
+    let mut where_ = match &desktop_name {
         Some(d) => format!(" on hidden desktop {}", d.trim_start_matches(desktop::PREFIX)),
         None => String::new(),
     };
+    if normal_graphics {
+        where_.push_str(" with normal graphics");
+    }
     state.event(
         EventLevel::Success,
         Some(&account.id),

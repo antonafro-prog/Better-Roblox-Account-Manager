@@ -59,9 +59,10 @@ The service writes a daily log to `<data dir>\logs\daemon.log`.
 
 ## Notes
 
-- **Multiple clients.** Each client starts through its own junction under
-  `<data dir>\slots`, and the service owns `ROBLOX_singletonMutex` so running
-  clients don't close when a new one starts. If something else holds that
+- **Multiple clients.** Each client starts from its own folder under
+  `<data dir>\slots`, which mirrors the Roblox install with hard links and
+  junctions. The service also owns `ROBLOX_singletonMutex` so running clients
+  don't close when a new one starts. If something else holds that
   mutex (a Roblox window opened from the website, or another account
   manager), the app says which is likely and asks you to close it.
 - **Hidden desktops.** Optional (Performance page). Each group's clients run on an
@@ -70,6 +71,12 @@ The service writes a daily log to `<data dir>\logs\daemon.log`.
 - **Sessions.** The cookie is captured from Mastermind's own InPrivate sign-in
   window. If a session expires, use "Sign in again"; the saved authenticator code
   fills in for you.
-- **FFlags.** Only flags on Roblox's allowlist are used. Mastermind tracks which
-  keys it wrote and never touches others in `ClientAppSettings.json`.
+- **FFlags.** Only flags on Roblox's allowlist are used. Each launch slot has
+  its own `ClientSettings\ClientAppSettings.json`, so accounts can opt out
+  ("Use graphics flags" in an account's Details tab). Roblox's own install
+  only gets Mastermind's flags if "Also use for Roblox opened from the
+  website" is on, and Mastermind never touches flags it didn't write there.
+- **Roblox's tray app.** A client that closes on its own starts Roblox's tray
+  process (`--launch-to-tray`). Mastermind closes the ones its own clients
+  leave and doesn't count them as clients.
 - Running several accounts or automating play may break Roblox's Terms of Use.

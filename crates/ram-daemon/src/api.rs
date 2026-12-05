@@ -131,6 +131,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/maintenance/clean-cache", post(clean_cache))
         .route("/v1/maintenance/protocol", get(protocol_status).post(repair_protocol))
         .route("/v1/maintenance/refresh-install", post(refresh_install))
+        .route("/v1/maintenance/close-tray", post(close_tray))
         .route("/v1/vault/export", post(vault_export))
         .route("/v1/vault/import", post(vault_import))
         .route("/v1/analytics", get(analytics_summary))
@@ -145,7 +146,10 @@ async fn status(State(s): St) -> Json<FleetSummary> {
     let accounts = read(&s.accounts).clone();
     // Take the monitor before (not while) holding `sessions`: the log scanner
     // locks monitor → sessions, so nesting the other way deadlocks.
-    let roblox_pids = lock(&s.monitor).roblox_pids();
+    let (roblox_pids, trays) = {
+        let mon = lock(&s.monitor);
+        (mon.roblox_pids(), mon.tray_processes().len() as u32)
+    };
     let sessions = lock(&s.sessions);
     let count = |st: SessionState| sessions.values().filter(|r| r.session.state == st).count() as u32;
     Json(FleetSummary {
@@ -173,6 +177,7 @@ async fn status(State(s): St) -> Json<FleetSummary> {
             let ours: std::collections::HashSet<u32> = sessions.values().filter_map(|r| r.session.pid).collect();
             roblox_pids.iter().filter(|p| !ours.contains(p)).count() as u32
         },
+        tray_processes: trays,
         hidden_desktops: read(&s.settings).hidden_desktops,
         viewing_desktop: desktop::is_viewing(),
         roblox: read(&s.install).clone(),
@@ -300,6 +305,9 @@ async fn update_account(State(s): St, Path(id): Path<String>, Json(req): Json<Up
         }
         if let Some(n) = req.notes {
             a.notes = n;
+        }
+        if let Some(skip) = req.skip_fflags {
+            a.skip_fflags = skip;
         }
         if let Some(change) = &totp_change {
             a.has_totp = change.is_some();
@@ -588,6 +596,9 @@ async fn put_settings(State(s): St, Json(new): Json<Settings>) -> ApiResult<Sett
     }
     let saved = s.save_settings(new)?;
     s.refresh_install();
+    if let Err(e) = s.sync_install_fflags() {
+        s.event(EventLevel::Warn, None, format!("Couldn't update Roblox's own flag file: {e}"));
+    }
     Ok(Json(saved))
 }
 
@@ -693,10 +704,21 @@ async fn fflag_state(State(s): St) -> Json<FFlagState> {
     Json(FFlagState { install, file, current, managed_keys: managed, preview: s.desired_fflags() })
 }
 
+/// Launches always write each client's own flags; this only brings Roblox's
+/// install in line with the "outside Mastermind" option.
 async fn fflags_apply(State(s): St) -> ApiResult<FFlagState> {
-    let install = s.refresh_install().ok_or_else(|| ApiError::not_found("Roblox isn't installed"))?;
-    fflags::apply(&PathBuf::from(&install.version_dir), &s.desired_fflags())?;
-    s.event(EventLevel::Success, None, "Applied FFlags to the Roblox client");
+    s.refresh_install().ok_or_else(|| ApiError::not_found("Roblox isn't installed"))?;
+    s.sync_install_fflags()?;
+    let outside = read(&s.settings).fflags.outside_clients;
+    s.event(
+        EventLevel::Success,
+        None,
+        if outside {
+            "Graphics flags saved. Clients Mastermind launches and Roblox opened from the website both get them."
+        } else {
+            "Graphics flags saved for clients Mastermind launches."
+        },
+    );
     Ok(fflag_state(State(s)).await)
 }
 
@@ -705,6 +727,20 @@ async fn fflags_clear(State(s): St) -> ApiResult<FFlagState> {
     fflags::clear(&PathBuf::from(&install.version_dir))?;
     s.event(EventLevel::Info, None, "Removed Mastermind's FFlags from the Roblox client");
     Ok(fflag_state(State(s)).await)
+}
+
+/// Close Roblox's background tray processes (no window, no game), which can
+/// hold the lock that lets clients run side by side.
+async fn close_tray(State(s): St) -> Json<Value> {
+    let closed = {
+        let mut mon = lock(&s.monitor);
+        let pids: Vec<u32> = mon.tray_processes().into_iter().map(|(pid, _)| pid).collect();
+        pids.into_iter().filter(|&pid| mon.kill(pid)).count()
+    };
+    if closed > 0 {
+        s.event(EventLevel::Info, None, format!("Closed {closed} Roblox tray process{}", if closed == 1 { "" } else { "es" }));
+    }
+    Json(json!({ "closed": closed }))
 }
 
 async fn clean_cache(State(s): St) -> ApiResult<CleanReport> {

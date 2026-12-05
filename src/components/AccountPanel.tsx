@@ -7,7 +7,7 @@ import type { TotpCode } from "../bindings/TotpCode";
 import { ago, label, since, stripColor, stripState, targetText, until } from "../lib/format";
 import { useAction, useFleet, useToast } from "../store";
 import { ActivityFeed } from "./ActivityFeed";
-import { Button, Dialog, Field, IconButton } from "./ui";
+import { Button, Dialog, Field, IconButton, Toggle } from "./ui";
 
 export function AccountPanel({ id, onClose, onLaunch, groups }: { id: string; onClose: () => void; onLaunch: (ids: string[]) => void; groups: string[] }) {
   const { accounts, sessions } = useFleet();
@@ -308,6 +308,20 @@ function DetailsTab({ account, groups, onShare, onRemove }: { account: Account; 
         >
           Save changes
         </Button>
+      </div>
+
+      <div className="mt-2 border-t border-line pt-2">
+        <Toggle
+          checked={!account.skipFflags}
+          onChange={(on) =>
+            run(
+              () => api.updateAccount(account.id, { skipFflags: !on, alias: null, group: null, tags: null, notes: null, totpSecret: null, cookie: null }),
+              on ? `${label(account)} uses the graphics flags from its next launch` : `${label(account)} launches with normal graphics from its next launch`,
+            )
+          }
+          label="Use graphics flags"
+          description="The preset and frame rate cap from the Performance page. Turn off to keep this account at Roblox's normal graphics."
+        />
       </div>
 
       <div className="mt-2 border-t border-line pt-4">
