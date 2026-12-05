@@ -3,11 +3,12 @@ import { Copy, Download, Eye, LogIn, Play, RefreshCw, Square, Trash2, X } from "
 import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import type { Account } from "../bindings/Account";
+import type { Settings } from "../bindings/Settings";
 import type { TotpCode } from "../bindings/TotpCode";
-import { ago, label, since, stripColor, stripState, targetText, until } from "../lib/format";
+import { ago, label, num, since, stripColor, stripState, targetText, until } from "../lib/format";
 import { useAction, useFleet, useToast } from "../store";
 import { ActivityFeed } from "./ActivityFeed";
-import { Button, Dialog, Field, IconButton, Toggle } from "./ui";
+import { Button, Dialog, Field, IconButton } from "./ui";
 
 export function AccountPanel({ id, onClose, onLaunch, groups }: { id: string; onClose: () => void; onLaunch: (ids: string[]) => void; groups: string[] }) {
   const { accounts, sessions } = useFleet();
@@ -217,6 +218,8 @@ function SessionTab({ account }: { account: Account }) {
     if (s.jobId) rows.push(["Server", s.jobId]);
     if (s.pid) rows.push(["Process", String(s.pid)]);
     if (s.desktop) rows.push(["Desktop", `Hidden: ${s.desktop.replace(/^Mastermind-/, "").replace(/-/g, " ")}`]);
+    if (s.profile) rows.push(["Profile", s.profile]);
+    if (s.memoryMb != null && s.pid) rows.push(["Memory", `${num(s.memoryMb)} MB${s.trimMemory ? ", trimmed while in the background" : ""}`]);
     rows.push(["Started", ago(s.startedAt)]);
     if (s.rejoinAttempts) rows.push(["Rejoins in a row", String(s.rejoinAttempts)]);
     if (s.nextRejoinAt) rows.push(["Next rejoin", `in ${until(s.nextRejoinAt)}`]);
@@ -310,19 +313,7 @@ function DetailsTab({ account, groups, onShare, onRemove }: { account: Account; 
         </Button>
       </div>
 
-      <div className="mt-2 border-t border-line pt-2">
-        <Toggle
-          checked={!account.skipFflags}
-          onChange={(on) =>
-            run(
-              () => api.updateAccount(account.id, { skipFflags: !on, alias: null, group: null, tags: null, notes: null, totpSecret: null, cookie: null }),
-              on ? `${label(account)} uses the graphics flags from its next launch` : `${label(account)} launches with normal graphics from its next launch`,
-            )
-          }
-          label="Use graphics flags"
-          description="The preset and frame rate cap from the Performance page. Turn off to keep this account at Roblox's normal graphics."
-        />
-      </div>
+      <ProfilePicker account={account} />
 
       <div className="mt-2 border-t border-line pt-4">
         <h3 className="mb-1 text-[13px] font-medium text-dim">Authenticator</h3>
@@ -369,6 +360,51 @@ function DetailsTab({ account, groups, onShare, onRemove }: { account: Account; 
           Remove account
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Which launch profile this account uses: its own pick, or its group's. */
+function ProfilePicker({ account }: { account: Account }) {
+  const run = useAction();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  useEffect(() => {
+    api.settings().then(setSettings).catch(() => {});
+  }, []);
+  if (!settings) return null;
+  const profiles = settings.profiles;
+  const own = profiles.find((p) => p.id === account.profile);
+  const groupId = account.group ? settings.groupProfiles[account.group] : undefined;
+  const fromGroup = profiles.find((p) => p.id === groupId);
+  const inherit = fromGroup ? `From group: ${fromGroup.name}` : "Performance page settings";
+
+  return (
+    <div className="mt-2 border-t border-line pt-4">
+      <Field label="Launch profile" hint={profiles.length ? "Takes effect the next time this account launches." : "Create profiles on the Performance page."}>
+        {(id) => (
+          <select
+            id={id}
+            className="field"
+            value={own?.id ?? ""}
+            disabled={!profiles.length}
+            onChange={(e) => {
+              const next = e.target.value;
+              const name = profiles.find((p) => p.id === next)?.name;
+              void run(
+                () => api.updateAccount(account.id, { profile: next, alias: null, group: null, tags: null, notes: null, totpSecret: null, cookie: null }),
+                name ? `${label(account)} will launch with the ${name} profile` : `${label(account)} follows its group again`,
+              );
+            }}
+          >
+            <option value="">{inherit}</option>
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
     </div>
   );
 }

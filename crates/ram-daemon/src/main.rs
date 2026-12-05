@@ -94,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
     println!("ram-daemon listening on 127.0.0.1:{port} (data: {})", paths.root.display());
 
     tokio::spawn(tasks::sampler(state.clone()));
+    tokio::spawn(tasks::memory_loop(state.clone()));
     tokio::spawn(engine::queue_worker(state.clone()));
     tokio::spawn(engine::watchdog(state.clone()));
     tokio::spawn(tasks::validator_loop(state.clone()));

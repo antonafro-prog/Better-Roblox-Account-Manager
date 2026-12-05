@@ -8,8 +8,9 @@ import type { ProtocolStatus } from "../bindings/ProtocolStatus";
 import type { Settings } from "../bindings/Settings";
 import { blockedHelp, blocker, CloseTrayButton } from "../components/Board";
 import { Button, Field, NumberInput, PageHeader, Section, Toggle } from "../components/ui";
-import { errorText, label, mb } from "../lib/format";
+import { errorText, mb } from "../lib/format";
 import { useAction, useFleet, useToast } from "../store";
+import { ProfilesSection } from "./ProfilesSection";
 
 const PRESETS: { id: FFlagPreset; name: string; text: string }[] = [
   { id: "none", name: "Roblox default", text: "No graphics changes." },
@@ -121,15 +122,13 @@ export function PerformancePage() {
     if (st) setFlags(st);
   }
 
-  const normalGraphics = accounts.filter((a) => a.skipFflags);
-
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader title="Performance" description="Make each Roblox client lighter so more of them fit on this PC, and fix a broken Roblox install." />
       <div className="max-w-[880px] px-6 py-5">
         <Section
           title="Graphics"
-          description="Each client Mastermind launches gets these flags in its own settings file, so accounts can differ. Only flags Roblox lets players change are used, and flags you set yourself are kept."
+          description="For accounts without a launch profile. Each client gets its flags in its own settings file. Only flags Roblox lets players change are used, and flags you set yourself are kept."
         >
           <div className="grid grid-cols-5 gap-2 max-lg:grid-cols-2" role="radiogroup" aria-label="Graphics preset">
             {PRESETS.map((p) => {
@@ -157,7 +156,7 @@ export function PerformancePage() {
                 checked={settings.fflags.applyOnLaunch}
                 onChange={(v) => set((s) => ((s.fflags.applyOnLaunch = v), s))}
                 label="Use for Mastermind's launches"
-                description="Off: every account launches with normal graphics."
+                description="Off: accounts without a profile launch with normal graphics."
               />
               <Toggle
                 checked={settings.fflags.outsideClients}
@@ -168,15 +167,6 @@ export function PerformancePage() {
               <Toggle checked={settings.fflags.preferD3d11} onChange={(v) => set((s) => ((s.fflags.preferD3d11 = v), s))} label="Prefer DirectX 11" />
             </div>
           </div>
-          <p className="mt-2 text-[13px] text-dim">
-            {normalGraphics.length > 0 ? (
-              <>
-                Normal graphics for <span className="text-ink">{normalGraphics.map(label).join(", ")}</span>. Change this in an account's Details tab.
-              </>
-            ) : (
-              "To keep an account at normal graphics, turn off “Use graphics flags” in its Details tab."
-            )}
-          </p>
           <details className="mt-3">
             <summary className="cursor-pointer text-[13px] text-dim hover:text-ink">Extra flags (advanced)</summary>
             <textarea
@@ -203,6 +193,8 @@ export function PerformancePage() {
           </div>
         </Section>
 
+        <ProfilesSection settings={settings} accounts={accounts} onSave={save} />
+
         <Section
           title="Multiple clients"
           description="Starts each client from its own path to the Roblox folder and keeps hold of Roblox's single-instance lock, so clients don't replace or close each other. Nothing in Roblox is injected or modified."
@@ -216,6 +208,18 @@ export function PerformancePage() {
         </Section>
 
         <HiddenDesktops settings={settings} onSave={save} />
+
+        <Section
+          title="Memory"
+          description="Windows can take back memory a client isn't actively using. In testing, a hidden client using 1.7 GB settled around 0.4 to 0.5 GB after a trim and kept running normally."
+        >
+          <Toggle
+            checked={settings.trimMemory}
+            onChange={(v) => save({ ...settings, trimMemory: v }, v ? "Background clients will be trimmed" : "Memory trimming off")}
+            label="Trim memory of background clients"
+            description="For accounts without a launch profile, including clients already running. Starts 45 seconds after a client joins a game and repeats every 5 minutes. The window you're using is never trimmed."
+          />
+        </Section>
 
 
         <Section

@@ -23,7 +23,22 @@ impl SystemMonitor {
 
     fn refresh_processes(&mut self) {
         self.sys
-            .refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet));
+            .refresh_processes_specifics(
+                ProcessesToUpdate::All,
+                true,
+                ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet).with_memory(),
+            );
+    }
+
+    /// Re-read memory for a few processes now, without a full sample.
+    pub fn refresh_memory_of(&mut self, pids: &[u32]) {
+        let pids: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
+        self.sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing().with_memory());
+    }
+
+    /// Memory in use by a process (its working set), as of the last refresh.
+    pub fn memory_mb(&self, pid: u32) -> Option<u64> {
+        self.sys.process(Pid::from_u32(pid)).map(|p| p.memory() / 1_048_576)
     }
 
     /// Call on a steady interval (CPU usage is measured between calls).

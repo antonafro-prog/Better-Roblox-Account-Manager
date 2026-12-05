@@ -39,6 +39,7 @@ pub struct SessionRt {
     pub seen_alive: bool,
     pub intentional_stop: bool,
     pub joining_since: Option<Instant>,
+    pub last_trim: Option<Instant>,
 }
 
 impl SessionRt {
@@ -61,6 +62,9 @@ impl SessionRt {
                 log_file: None,
                 slot: None,
                 desktop: None,
+                profile: None,
+                trim_memory: false,
+                memory_mb: None,
             },
             tail: None,
             spawned_at: None,
@@ -68,6 +72,7 @@ impl SessionRt {
             seen_alive: false,
             intentional_stop: false,
             joining_since: None,
+            last_trim: None,
         }
     }
 
@@ -317,7 +322,7 @@ impl AppState {
     pub fn apply_multi_instance(&self) {
         let wanted = {
             let s = read(&self.settings);
-            s.multi_instance || s.hidden_desktops
+            s.multi_instance || s.any_hidden()
         };
         let mut hold = lock(&self.singleton);
         match (wanted, hold.is_some()) {
@@ -376,13 +381,20 @@ impl AppState {
         flags
     }
 
-    /// The settings file one account's client gets in its launch slot: the
-    /// user's own flags from the install, plus Mastermind's unless the account
-    /// opted out.
-    pub fn slot_fflags(&self, account: &Account, version_dir: &std::path::Path) -> BTreeMap<String, serde_json::Value> {
+    /// The settings file one client gets in its launch slot: the user's own
+    /// flags from the install, plus Mastermind's from the account's launch
+    /// profile, or the global settings if it has none.
+    pub fn slot_fflags(&self, profile: Option<&LaunchProfile>, version_dir: &std::path::Path) -> BTreeMap<String, serde_json::Value> {
         let mut flags = fflags::own_flags(version_dir);
-        if read(&self.settings).fflags.apply_on_launch && !account.skip_fflags {
-            flags.extend(self.desired_fflags());
+        let f = read(&self.settings).fflags.clone();
+        match profile {
+            Some(p) if p.normal_graphics() => {}
+            Some(p) => {
+                flags.extend(fflags::preset_flags(p.preset, p.fps_cap, f.prefer_d3d11));
+                flags.extend(f.custom);
+            }
+            None if f.apply_on_launch => flags.extend(self.desired_fflags()),
+            None => {}
         }
         flags
     }

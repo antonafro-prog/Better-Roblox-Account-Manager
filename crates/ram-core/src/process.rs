@@ -251,6 +251,55 @@ pub fn set_below_normal_priority(_pid: u32) -> Result<()> {
     Err(Error::Unsupported("priority control is Windows-only"))
 }
 
+/// Ask Windows to take back the memory a process isn't actively using. Pages
+/// it touches again come straight back (from RAM if they're still cached), so
+/// it only costs a little time; for an idle client most pages stay out.
+/// Nothing inside the process is read or changed.
+#[cfg(windows)]
+pub fn trim_working_set(pid: u32) -> Result<()> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Memory::SetProcessWorkingSetSizeEx;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
+    unsafe {
+        let h = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return Err(Error::Io(std::io::Error::last_os_error()));
+        }
+        // (SIZE_T)-1 for both limits: remove as many pages as possible.
+        let ok = SetProcessWorkingSetSizeEx(h, usize::MAX, usize::MAX, 0);
+        CloseHandle(h);
+        if ok == 0 {
+            return Err(Error::Io(std::io::Error::last_os_error()));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn trim_working_set(_pid: u32) -> Result<()> {
+    Err(Error::Unsupported("memory trimming is Windows-only"))
+}
+
+/// The process that owns the window the user is using right now.
+#[cfg(windows)]
+pub fn foreground_pid() -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        (pid != 0).then_some(pid)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn foreground_pid() -> Option<u32> {
+    None
+}
+
 #[cfg(windows)]
 pub fn find_main_window(pid: u32) -> Option<isize> {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};

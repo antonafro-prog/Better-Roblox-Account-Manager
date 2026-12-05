@@ -187,12 +187,15 @@ async fn launch_one(state: &Arc<AppState>, item: &QueueItem) -> anyhow::Result<(
         .refresh_install()
         .ok_or_else(|| anyhow!("Roblox isn't installed (RobloxPlayerBeta.exe not found)"))?;
     let settings = state.settings();
+    let profile = settings.profile_for(&account).cloned();
+    let use_hidden = profile.as_ref().map(|p| p.hidden_desktop).unwrap_or(settings.hidden_desktops);
+    let trim_memory = profile.as_ref().map(|p| p.trim_memory).unwrap_or(settings.trim_memory);
 
     // Every client starts from its own slot folder. A different path means
     // Roblox treats it as the only one running (hidden desktops need that, or
     // the client crashes handing off to a window on another desktop), and the
     // slot's own ClientSettings folder gives each account its own FFlags.
-    if settings.multi_instance || settings.hidden_desktops {
+    if settings.multi_instance || settings.any_hidden() {
         state.apply_multi_instance();
     }
     let version_dir = PathBuf::from(&install.version_dir);
@@ -224,13 +227,12 @@ async fn launch_one(state: &Arc<AppState>, item: &QueueItem) -> anyhow::Result<(
         Some(p) => p,
         None => return Err(anyhow!("couldn't prepare a launch slot: {}", last_err.map(|e| e.to_string()).unwrap_or_default())),
     };
-    let flags = state.slot_fflags(&account, &version_dir);
+    let flags = state.slot_fflags(profile.as_ref(), &version_dir);
     if let Err(e) = fflags::write_for_slot(&slots::slot_dir(&state.paths.root, slot), &flags) {
         state.event(EventLevel::Warn, Some(&account.id), format!("Couldn't write graphics flags for {}: {e}", account.label()));
     }
-    let normal_graphics = account.skip_fflags && !state.desired_fflags().is_empty();
     let slot = Some(slot);
-    let desktop_name = settings.hidden_desktops.then(|| desktop::name_for_group(account.group.as_deref()));
+    let desktop_name = use_hidden.then(|| desktop::name_for_group(account.group.as_deref()));
     let hidden = match &desktop_name {
         Some(name) => Some(state.desktop(name).context("creating the hidden desktop")?),
         None => None,
@@ -283,6 +285,10 @@ async fn launch_one(state: &Arc<AppState>, item: &QueueItem) -> anyhow::Result<(
         rt.session.next_rejoin_at = None;
         rt.session.slot = slot;
         rt.session.desktop = desktop_name.clone();
+        rt.session.profile = profile.as_ref().map(|p| p.name.clone());
+        rt.session.trim_memory = trim_memory;
+        rt.session.memory_mb = None;
+        rt.last_trim = None;
         rt.tail = None;
         rt.session.log_file = None;
         rt.spawned_at = Some(SystemTime::now());
@@ -297,8 +303,8 @@ async fn launch_one(state: &Arc<AppState>, item: &QueueItem) -> anyhow::Result<(
         Some(d) => format!(" on hidden desktop {}", d.trim_start_matches(desktop::PREFIX)),
         None => String::new(),
     };
-    if normal_graphics {
-        where_.push_str(" with normal graphics");
+    if let Some(p) = &profile {
+        where_.push_str(&format!(" with the {} profile", p.name));
     }
     state.event(
         EventLevel::Success,

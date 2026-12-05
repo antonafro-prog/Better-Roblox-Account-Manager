@@ -10,4 +10,16 @@ slot: number | null,
 /**
  * Hidden desktop the client runs on; `None` means the normal desktop.
  */
-desktop: string | null, };
+desktop: string | null, 
+/**
+ * Name of the launch profile it started with.
+ */
+profile: string | null, 
+/**
+ * Whether its memory is trimmed while it's not in front.
+ */
+trimMemory: boolean, 
+/**
+ * Memory in use, refreshed every few seconds.
+ */
+memoryMb: number | null, };

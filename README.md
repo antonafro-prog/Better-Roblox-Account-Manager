@@ -71,9 +71,13 @@ The service writes a daily log to `<data dir>\logs\daemon.log`.
 - **Sessions.** The cookie is captured from Mastermind's own InPrivate sign-in
   window. If a session expires, use "Sign in again"; the saved authenticator code
   fills in for you.
+- **Launch profiles.** Graphics preset, FPS cap, hidden desktop and memory
+  trimming per group or per account (Performance page, and an account's
+  Details tab). Memory trimming asks Windows to take back pages a background
+  client isn't using; the window you're using is never trimmed.
 - **FFlags.** Only flags on Roblox's allowlist are used. Each launch slot has
-  its own `ClientSettings\ClientAppSettings.json`, so accounts can opt out
-  ("Use graphics flags" in an account's Details tab). Roblox's own install
+  its own `ClientSettings\ClientAppSettings.json`, so every account can have
+  its own flags. Roblox's own install
   only gets Mastermind's flags if "Also use for Roblox opened from the
   website" is on, and Mastermind never touches flags it didn't write there.
 - **Roblox's tray app.** A client that closes on its own starts Roblox's tray

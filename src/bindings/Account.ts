@@ -11,7 +11,7 @@ export type Account = { id: string, userId: number, username: string, displayNam
  */
 sharedInUse: boolean, 
 /**
- * Launch with Roblox's normal graphics: none of the Performance page's
- * flags (preset, FPS cap, custom flags) are given to this account's client.
+ * Launch profile id. `None` uses the group's profile, or the global
+ * settings if the group has none.
  */
-skipFflags: boolean, };
+profile: string | null, };

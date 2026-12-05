@@ -22,7 +22,7 @@ yet), **Won't build** (the reason is given).
 | Item | Status | Notes |
 |---|---|---|
 | Tauri v2 + React 19 + TypeScript + Tailwind | Built | Tailwind 4, Vite 8. |
-| `ram-core` shared library | Built | 111 unit tests. |
+| `ram-core` shared library | Built | 115 unit tests. |
 | `ram-daemon` separate background process | Built | Keeps running when the UI closes or crashes. One instance per data folder (file lock). |
 | `ram-cli` | Built | status, accounts, launch, kill, follow, validate, totp, servers, fflags, retile, clean-cache, events, shutdown. |
 | Typed IPC with ts-rs bindings | Built | `cargo test -p ram-core` regenerates `src/bindings/*.ts`. |
@@ -78,7 +78,8 @@ yet), **Won't build** (the reason is given).
 | Robux tracking, diffs and uptime/disconnect analytics | Built | |
 | Local REST API and CLI | Built | |
 | Per-account proxies | Later | |
-| Launch profiles (saved size/preset/target bundles) | Later | Window size and presets are global settings for now. |
+| Launch profiles | Built | A profile sets graphics preset, FPS cap, hidden desktop and memory trimming. Groups get a default profile; an account can pick its own. Accounts without one use the global settings. Window size and launch targets are still global. |
+| Memory trimming for background clients | Built | `SetProcessWorkingSetSizeEx(-1, -1)` 45 s after joining, then every 5 min, never on the foreground window. Measured on 0.749: a hidden client at 1,691 MB settled at 400–470 MB after a trim and kept running (`examples/trim_check.rs`). |
 | Shift-rotation scheduler (N slots across a larger pool) | Later | |
 | Inventory, RAP and group funds tracking | Later | |
 | Multibox input broadcaster, two-way Discord bot | Later | |

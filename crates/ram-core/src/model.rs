@@ -54,9 +54,9 @@ pub struct Account {
     pub created_at: DateTime<Utc>,
     /// Set while a `.ramshare` launch pass or import marks the account as in use elsewhere.
     pub shared_in_use: bool,
-    /// Launch with Roblox's normal graphics: none of the Performance page's
-    /// flags (preset, FPS cap, custom flags) are given to this account's client.
-    pub skip_fflags: bool,
+    /// Launch profile id. `None` uses the group's profile, or the global
+    /// settings if the group has none.
+    pub profile: Option<String>,
 }
 
 impl Default for Account {
@@ -78,7 +78,7 @@ impl Default for Account {
             last_launched: None,
             created_at: Utc::now(),
             shared_in_use: false,
-            skip_fflags: false,
+            profile: None,
         }
     }
 }
@@ -111,8 +111,9 @@ pub struct UpdateAccountRequest {
     /// `Some("")` removes the 2FA secret.
     pub totp_secret: Option<String>,
     pub cookie: Option<String>,
+    /// Launch profile id; `Some("")` goes back to the group's profile.
     #[ts(optional)]
-    pub skip_fflags: Option<bool>,
+    pub profile: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, TS)]
@@ -269,6 +270,12 @@ pub struct Session {
     pub slot: Option<u32>,
     /// Hidden desktop the client runs on; `None` means the normal desktop.
     pub desktop: Option<String>,
+    /// Name of the launch profile it started with.
+    pub profile: Option<String>,
+    /// Whether its memory is trimmed while it's not in front.
+    pub trim_memory: bool,
+    /// Memory in use, refreshed every few seconds.
+    pub memory_mb: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, TS)]
@@ -539,6 +546,48 @@ pub struct Settings {
     pub tiling: TilingSettings,
     pub webhook: WebhookSettings,
     pub triggers: Vec<RegexTrigger>,
+    /// Trim memory of clients that aren't in front, for accounts without a
+    /// launch profile.
+    pub trim_memory: bool,
+    pub profiles: Vec<LaunchProfile>,
+    /// Group name → profile id, for accounts that don't pick their own.
+    pub group_profiles: BTreeMap<String, String>,
+}
+
+/// A saved launch recipe. Accounts without one (directly or through their
+/// group) use the global settings.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct LaunchProfile {
+    pub id: String,
+    pub name: String,
+    /// `None` with no frame cap means Roblox's normal graphics: none of
+    /// Mastermind's flags. Anything else also gets the global extra flags.
+    pub preset: FFlagPreset,
+    /// 0 = the preset's own cap, or none.
+    pub fps_cap: u32,
+    pub hidden_desktop: bool,
+    pub trim_memory: bool,
+}
+
+impl Default for LaunchProfile {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            preset: FFlagPreset::None,
+            fps_cap: 0,
+            hidden_desktop: false,
+            trim_memory: false,
+        }
+    }
+}
+
+impl LaunchProfile {
+    pub fn normal_graphics(&self) -> bool {
+        self.preset == FFlagPreset::None && self.fps_cap == 0
+    }
 }
 
 impl Default for Settings {
@@ -565,6 +614,9 @@ impl Default for Settings {
             tiling: TilingSettings::default(),
             webhook: WebhookSettings::default(),
             triggers: Vec::new(),
+            trim_memory: false,
+            profiles: Vec::new(),
+            group_profiles: BTreeMap::new(),
         }
     }
 }
@@ -584,7 +636,37 @@ impl Settings {
         self.tiling.width = self.tiling.width.clamp(320, 3_840);
         self.tiling.height = self.tiling.height.clamp(240, 2_160);
         self.fflags.fps_cap = self.fflags.fps_cap.min(360);
+        // Profiles need an id and a name; ids must be unique.
+        let mut seen = std::collections::HashSet::new();
+        self.profiles.retain(|p| !p.id.trim().is_empty() && seen.insert(p.id.clone()));
+        for p in &mut self.profiles {
+            p.name = p.name.trim().chars().take(40).collect();
+            if p.name.is_empty() {
+                p.name = "Untitled profile".into();
+            }
+            p.fps_cap = p.fps_cap.min(360);
+        }
+        let ids: std::collections::HashSet<&String> = self.profiles.iter().map(|p| &p.id).collect();
+        self.group_profiles.retain(|g, id| !g.trim().is_empty() && ids.contains(id));
         self
+    }
+
+    pub fn profile(&self, id: &str) -> Option<&LaunchProfile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
+    /// The profile an account launches with: its own, else its group's.
+    pub fn profile_for(&self, account: &Account) -> Option<&LaunchProfile> {
+        account
+            .profile
+            .as_deref()
+            .and_then(|id| self.profile(id))
+            .or_else(|| account.group.as_ref().and_then(|g| self.group_profiles.get(g)).and_then(|id| self.profile(id)))
+    }
+
+    /// Whether any launch can end up on a hidden desktop.
+    pub fn any_hidden(&self) -> bool {
+        self.hidden_desktops || self.profiles.iter().any(|p| p.hidden_desktop)
     }
 }
 
@@ -761,4 +843,51 @@ pub struct AnalyticsSummary {
     #[ts(type = "number")]
     pub total_uptime_secs: u64,
     pub total_sessions: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(id: &str, name: &str) -> LaunchProfile {
+        LaunchProfile { id: id.into(), name: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn accounts_use_their_own_profile_then_their_groups() {
+        let mut s = Settings::default();
+        s.profiles = vec![profile("farm", "Farm"), profile("main", "Main")];
+        s.group_profiles.insert("Alts".into(), "farm".into());
+        let mut a = Account { group: Some("Alts".into()), ..Default::default() };
+        assert_eq!(s.profile_for(&a).map(|p| p.name.as_str()), Some("Farm"));
+        a.profile = Some("main".into());
+        assert_eq!(s.profile_for(&a).map(|p| p.name.as_str()), Some("Main"));
+        // A deleted profile falls back to the group's.
+        a.profile = Some("gone".into());
+        assert_eq!(s.profile_for(&a).map(|p| p.name.as_str()), Some("Farm"));
+        let loner = Account::default();
+        assert!(s.profile_for(&loner).is_none());
+    }
+
+    #[test]
+    fn sanitizing_drops_broken_profiles_and_dangling_group_links() {
+        let mut s = Settings::default();
+        s.profiles = vec![profile("a", "  "), profile("a", "Dup"), profile("", "No id"), profile("b", "B")];
+        s.profiles[3].fps_cap = 9_999;
+        s.group_profiles.insert("G1".into(), "a".into());
+        s.group_profiles.insert("G2".into(), "missing".into());
+        let s = s.sanitized();
+        assert_eq!(s.profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(s.profiles[0].name, "Untitled profile");
+        assert_eq!(s.profiles[1].fps_cap, 360);
+        assert_eq!(s.group_profiles.len(), 1);
+    }
+
+    #[test]
+    fn normal_graphics_means_no_preset_and_no_cap() {
+        let mut p = profile("x", "X");
+        assert!(p.normal_graphics());
+        p.fps_cap = 60;
+        assert!(!p.normal_graphics());
+    }
 }

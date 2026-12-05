@@ -8,4 +8,8 @@ group: string | null, tags: Array<string> | null, notes: string | null,
 /**
  * `Some("")` removes the 2FA secret.
  */
-totpSecret: string | null, cookie: string | null, skipFflags?: boolean, };
+totpSecret: string | null, cookie: string | null, 
+/**
+ * Launch profile id; `Some("")` goes back to the group's profile.
+ */
+profile?: string, };

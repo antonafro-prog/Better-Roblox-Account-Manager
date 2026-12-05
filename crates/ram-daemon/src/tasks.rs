@@ -21,6 +21,69 @@ pub async fn sampler(state: Arc<AppState>) {
     }
 }
 
+const TRIM_AFTER_JOIN: Duration = Duration::from_secs(45);
+const TRIM_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// Keeps each client's memory figure fresh and trims clients that have it
+/// turned on. Measured on Roblox 0.749: a hidden client at 1.7 GB settled
+/// around 0.4–0.5 GB after a trim and stayed there, so trimming once after
+/// joining and then every few minutes is enough. The window you're using is
+/// never trimmed.
+pub async fn memory_loop(state: Arc<AppState>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(10));
+    loop {
+        tick.tick().await;
+        let now = Utc::now();
+        // Read live, so turning trimming on or off reaches running clients.
+        let settings = state.settings();
+        let accounts = read(&state.accounts).clone();
+        let clients: Vec<(String, u32, bool)> = {
+            let mut sessions = lock(&state.sessions);
+            sessions
+                .iter_mut()
+                .filter_map(|(id, rt)| {
+                    let pid = rt.session.pid.filter(|_| rt.session.state.is_active())?;
+                    let account = accounts.iter().find(|a| &a.id == id)?;
+                    let trim = settings.profile_for(account).map(|p| p.trim_memory).unwrap_or(settings.trim_memory);
+                    rt.session.trim_memory = trim;
+                    let settled = rt.session.state == SessionState::InGame
+                        && (now - rt.session.state_since).to_std().map(|d| d >= TRIM_AFTER_JOIN).unwrap_or(false);
+                    let due = rt.last_trim.map(|t| t.elapsed() >= TRIM_EVERY).unwrap_or(true);
+                    Some((id.clone(), pid, trim && settled && due))
+                })
+                .collect()
+        };
+        if clients.is_empty() {
+            continue;
+        }
+        let front = ram_core::process::foreground_pid();
+        let mut trimmed = Vec::new();
+        for (id, pid, due) in &clients {
+            if *due && Some(*pid) != front {
+                match ram_core::process::trim_working_set(*pid) {
+                    Ok(()) => trimmed.push(id.clone()),
+                    Err(e) => tracing::warn!("couldn't trim memory of pid {pid}: {e}"),
+                }
+            }
+        }
+        let memory: Vec<(String, Option<u32>)> = {
+            let mut mon = lock(&state.monitor);
+            let pids: Vec<u32> = clients.iter().map(|(_, pid, _)| *pid).collect();
+            mon.refresh_memory_of(&pids);
+            clients.iter().map(|(id, pid, _)| (id.clone(), mon.memory_mb(*pid).map(|m| m as u32))).collect()
+        };
+        let mut sessions = lock(&state.sessions);
+        for (id, mb) in memory {
+            if let Some(rt) = sessions.get_mut(&id) {
+                rt.session.memory_mb = mb;
+                if trimmed.contains(&id) {
+                    rt.last_trim = Some(std::time::Instant::now());
+                }
+            }
+        }
+    }
+}
+
 /// A Roblox client that closes on its own starts a tray process on the way
 /// out. Normally only one survives, but with several clients allowed they
 /// pile up at ~150 MB each and can hold the lock multi-client launches need.

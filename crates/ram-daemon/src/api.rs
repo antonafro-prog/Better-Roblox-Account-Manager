@@ -265,6 +265,11 @@ async fn update_account(State(s): St, Path(id): Path<String>, Json(req): Json<Up
     if s.account(&id).is_none() {
         return Err(ApiError::not_found("account not found"));
     }
+    if let Some(p) = req.profile.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        if read(&s.settings).profile(p).is_none() {
+            return Err(ApiError::bad("that launch profile doesn't exist"));
+        }
+    }
     let mut totp_change: Option<Option<String>> = None;
     if let Some(t) = req.totp_secret.as_deref() {
         totp_change = Some(if t.trim().is_empty() { None } else { Some(totp::normalize_secret(t)?) });
@@ -306,8 +311,8 @@ async fn update_account(State(s): St, Path(id): Path<String>, Json(req): Json<Up
         if let Some(n) = req.notes {
             a.notes = n;
         }
-        if let Some(skip) = req.skip_fflags {
-            a.skip_fflags = skip;
+        if let Some(p) = &req.profile {
+            a.profile = Some(p.trim().to_string()).filter(|x| !x.is_empty());
         }
         if let Some(change) = &totp_change {
             a.has_totp = change.is_some();
