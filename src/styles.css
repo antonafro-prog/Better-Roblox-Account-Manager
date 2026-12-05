@@ -1,0 +1,114 @@
+@import "@fontsource/barlow/400.css";
+@import "@fontsource/barlow/500.css";
+@import "@fontsource/barlow/600.css";
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+@import "tailwindcss";
+
+/*
+  Console palette. The account list is a rack of flight strips: each strip's
+  left tab carries the session state, so state colours are reserved for that
+  and amber is the one action colour.
+*/
+@theme {
+  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-cond: "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif;
+
+  --color-console: #131c28;
+  --color-bay: #0e1520;
+  --color-strip: #1b2635;
+  --color-strip-hi: #223149;
+  --color-line: #2a3a50;
+  --color-ink: #e6edf5;
+  --color-dim: #93a4b8;
+  --color-faint: #607388;
+  --color-amber: #f2b544;
+  --color-amber-hi: #f7c766;
+  --color-amber-ink: #2b1e04;
+
+  /* State hues validated for CVD + normal-vision separation on --color-bay
+     (dataviz validate_palette.js, dark). Idle/queued are deliberately neutral
+     and always carry a text label. */
+  --color-st-idle: #56687f;
+  --color-st-queued: #8796ab;
+  --color-st-launch: #6b8ff0;
+  --color-st-game: #36b08c;
+  --color-st-rejoin: #e07a3c;
+  --color-st-down: #b8674c;
+  --color-st-flag: #e5484d;
+  --color-st-expired: #9a78de;
+  --color-chart-line: #f2b544;
+  --color-chart-bar: #5d7aa6;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--color-console);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-amber) 35%, transparent);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+  input,
+  select,
+  textarea {
+    color-scheme: dark;
+  }
+  dialog::backdrop {
+    background: rgb(5 9 14 / 0.66);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded-md border border-line bg-bay px-2.5 py-1.5 text-ink placeholder:text-faint;
+  }
+  .field:focus-visible {
+    outline-offset: 0;
+  }
+  .page-title {
+    @apply font-cond text-[26px] leading-none font-semibold text-ink;
+  }
+  .section-title {
+    @apply font-cond text-lg font-semibold text-ink;
+  }
+}
+
+/* A new strip slides into the rack once, the moment it appears. */
+@keyframes rack-in {
+  from {
+    transform: translateX(-10px);
+    opacity: 0;
+  }
+}
+.strip-enter {
+  animation: rack-in 220ms ease-out;
+}

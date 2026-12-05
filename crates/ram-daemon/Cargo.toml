@@ -1,0 +1,23 @@
+[package]
+name = "ram-daemon"
+description = "Headless fleet engine for Mastermind: launch queue, watchdog, scheduler and local API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+ram-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender = "0.2"
+axum = "0.8"
+regex = "1"
+zeroize = "1"

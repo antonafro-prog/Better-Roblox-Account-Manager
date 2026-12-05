@@ -1,0 +1,24 @@
+# Rust
+/target/
+
+# Node / Vite
+node_modules/
+/dist/
+
+# Tauri generated
+/src-tauri/gen/
+/src-tauri/binaries/
+
+# Local data if someone runs the service with RAM_DATA_DIR inside the repo
+/data/
+*.ramvault
+*.ramshare
+daemon.json
+secrets.bin
+master.key.dpapi
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

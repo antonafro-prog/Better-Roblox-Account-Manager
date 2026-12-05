@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/ram-daemon", "binaries/ram-cli"]
+  }
+}
